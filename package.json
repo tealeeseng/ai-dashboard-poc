@@ -1,0 +1,32 @@
+{
+  "name": "dashboard-poc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n runtime,web -c cyan,green \"pnpm dev:runtime\" \"pnpm dev:web\"",
+    "dev:runtime": "tsx watch server/index.ts",
+    "dev:web": "vite",
+    "build": "pnpm typecheck && vite build",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json",
+    "preview": "concurrently -k -n runtime,web -c cyan,green \"tsx server/index.ts\" \"vite preview\""
+  },
+  "dependencies": {
+    "@copilotkit/runtime": "1.92.1",
+    "@copilotkit/vue": "1.92.1",
+    "pg": "8.23.1",
+    "vue": "3.5.47",
+    "vue-router": "^4.6.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "@vitejs/plugin-vue": "6.1.1",
+    "concurrently": "10.1.0",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vue-tsc": "3.4.1"
+  }
+}
