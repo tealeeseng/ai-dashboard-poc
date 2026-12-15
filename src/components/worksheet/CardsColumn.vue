@@ -575,7 +575,11 @@ function onColorModeChange(event: Event): void {
               {{
                 worksheet.breakdown
                   ? `Split: ${DIMENSION_LABELS[worksheet.breakdown]}`
-                  : `Color: ${COLOR_ENCODING_LABELS[worksheet.colorEncoding]}`
+                  : resolvedType === "scatter" &&
+                      worksheet.granularity === "student" &&
+                      worksheet.colorEncoding === "group"
+                    ? `Color: ${DIMENSION_LABELS[worksheet.dimension]}`
+                    : `Color: ${COLOR_ENCODING_LABELS[worksheet.colorEncoding]}`
               }}
             </span>
           </li>

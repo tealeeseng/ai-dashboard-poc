@@ -445,32 +445,102 @@ const scatterModel = computed(() => {
   const yPos = (y: number) =>
     V_PAD.top + V_PLOT_H - ((y - yDom.lo) / (yDom.hi - yDom.lo)) * V_PLOT_H;
 
-  const seriesSeen = new Map<string, { key: string; label: string; color: string }>();
-  const points = sc.points.map((p) => {
-    let entry = seriesSeen.get(p.seriesKey);
-    if (!entry) {
-      entry = {
-        key: p.seriesKey,
-        label: p.seriesLabel,
-        color: seriesColor(seriesSeen.size),
-      };
-      seriesSeen.set(p.seriesKey, entry);
+  const isStudent = sc.granularity === "student";
+  const colorMode =
+    isStudent && props.worksheet.breakdown
+      ? ("breakdown" as const)
+      : props.worksheet.colorEncoding === "uniform"
+        ? ("uniform" as const)
+        : props.worksheet.colorEncoding === "threshold"
+          ? ("threshold" as const)
+          : ("group" as const);
+
+  const accent = "var(--tb-accent)";
+  const warn = "var(--app-warn)";
+  const gradeAxis: "x" | "y" =
+    props.worksheet.yField === "g1" ||
+    props.worksheet.yField === "g2" ||
+    props.worksheet.yField === "g3"
+      ? "y"
+      : props.worksheet.xField === "g1" ||
+          props.worksheet.xField === "g2" ||
+          props.worksheet.xField === "g3"
+        ? "x"
+        : "y";
+
+  const seriesOrder = new Map<string, number>();
+  if (colorMode === "breakdown") {
+    props.data.breakdownSeries.forEach((s, i) => seriesOrder.set(s.key, i));
+  } else if (colorMode === "group") {
+    props.data.groups.forEach((g, i) => seriesOrder.set(g.key, i));
+  }
+  let nextSeriesOrder = seriesOrder.size;
+
+  const seriesSeen = new Map<
+    string,
+    { key: string; label: string; color: string; order: number }
+  >();
+  const points = sc.points.map((p, index) => {
+    const radius = isStudent
+      ? 4.2
+      : props.worksheet.sizeByStudents
+        ? 6 + Math.sqrt(p.size / maxSize) * 16
+        : 7.5;
+
+    let color: string;
+    if (colorMode === "uniform") {
+      color = accent;
+    } else if (colorMode === "threshold") {
+      color = isStudent
+        ? (gradeAxis === "y" ? p.y : p.x) >= props.worksheet.passThreshold
+          ? accent
+          : warn
+        : colorForValue(p.y, index);
+    } else {
+      let entry = seriesSeen.get(p.seriesKey);
+      if (!entry) {
+        const order = seriesOrder.get(p.seriesKey) ?? nextSeriesOrder++;
+        entry = {
+          key: p.seriesKey,
+          label: p.seriesLabel,
+          color: seriesColor(order),
+          order,
+        };
+        seriesSeen.set(p.seriesKey, entry);
+      }
+      color = entry.color;
     }
-    const radius =
-      sc.granularity === "student"
-        ? 4.2
-        : props.worksheet.sizeByStudents
-          ? 6 + Math.sqrt(p.size / maxSize) * 16
-          : 7.5;
 
     return {
       ...p,
       cx: xPos(p.x),
       cy: yPos(p.y),
       r: radius,
-      color: entry.color,
+      color,
     };
   });
+
+  const legend =
+    colorMode === "uniform"
+      ? [
+          {
+            key: "scatter-uniform",
+            label: isStudent ? "Students" : "Groups",
+            color: accent,
+          },
+        ]
+      : colorMode === "threshold"
+        ? [
+            {
+              key: "scatter-pass",
+              label: `At/above pass (${props.worksheet.passThreshold})`,
+              color: accent,
+            },
+            { key: "scatter-below", label: "Below threshold", color: warn },
+          ]
+        : Array.from(seriesSeen.values())
+            .sort((a, b) => a.order - b.order)
+            .map(({ key, label, color }) => ({ key, label, color }));
 
   let trendLine: { x1: number; y1: number; x2: number; y2: number; r2: number } | null =
     null;
@@ -491,12 +561,13 @@ const scatterModel = computed(() => {
     granularity: sc.granularity,
     xLabel: sc.xLabel,
     yLabel: sc.yLabel,
+    splitLabel: colorMode === "breakdown" ? breakdownLabel.value : null,
     xTicks: niceTicks(xDom.lo, xDom.hi, 5),
     yTicks: niceTicks(yDom.lo, yDom.hi, 5),
     xPos,
     yPos,
     points,
-    legend: Array.from(seriesSeen.values()),
+    legend,
     trendLine,
   };
 });
@@ -811,7 +882,11 @@ const slopeRows = computed(() =>
     <header class="tb-viz-head">
       <h2 class="tb-viz-title">
         <template v-if="concreteType === 'scatter' && scatterModel">
-          {{ scatterModel.yLabel }} vs. {{ scatterModel.xLabel }}
+          {{ scatterModel.yLabel }} vs. {{ scatterModel.xLabel }}{{
+            scatterModel.splitLabel
+              ? ` · Split by ${scatterModel.splitLabel}`
+              : ""
+          }}
         </template>
         <template v-else-if="concreteType === 'histogram' && histogramModel">
           Distribution of {{ histogramModel.fieldLabel }}

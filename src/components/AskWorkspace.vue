@@ -385,7 +385,18 @@ function loadDefaultWorksheet(): void {
 
 function pickDimension(dimension: Dimension): void {
   if (!isWorksheetTab.value) activeTabId.value = activeWorksheet.value.id;
-  void mutateWorksheet({ dimension, populated: true });
+  const current = activeWorksheet.value;
+  const resolved = resolveAutoChartType(
+    current,
+    data.value?.groups.length ?? 0,
+    data.value?.breakdownSeries.length ?? 0,
+  );
+  const patch: Partial<WorksheetConfig> = { dimension, populated: true };
+  if (resolved === "scatter" && current.granularity === "student") {
+    patch.breakdown = null;
+    patch.colorEncoding = "group";
+  }
+  void mutateWorksheet(patch);
 }
 
 function pickMeasure(measure: WorksheetMeasure): void {
@@ -521,7 +532,12 @@ const legendItems = computed(() => {
   if (sheet.colorEncoding === "uniform") {
     return [
       {
-        label: WORKSHEET_MEASURE_LABELS[sheet.measure],
+        label:
+          resolvedActiveType.value === "scatter"
+            ? sheet.granularity === "student"
+              ? "Students"
+              : "Groups"
+            : WORKSHEET_MEASURE_LABELS[sheet.measure],
         color: "var(--tb-accent)",
       },
     ];
@@ -724,13 +740,21 @@ function buildWorksheetFromSpec(
     support: params.support ?? base.filters.support,
   };
   const nextChartType = params.chartType ?? params.markType ?? base.markType;
+  const dimensionOnlyScatterColor =
+    nextChartType === "scatter" &&
+    params.dimension !== undefined &&
+    params.breakdown === undefined &&
+    params.colorEncoding === undefined;
 
   return {
     ...base,
     populated: true,
     dimension: params.dimension ?? base.dimension,
-    breakdown:
-      params.breakdown !== undefined ? params.breakdown : base.breakdown,
+    breakdown: dimensionOnlyScatterColor
+      ? null
+      : params.breakdown !== undefined
+        ? params.breakdown
+        : base.breakdown,
     measure: params.measure ?? base.measure,
     xMeasure: params.xMeasure ?? base.xMeasure,
     xField: params.xField ?? base.xField,
@@ -746,7 +770,9 @@ function buildWorksheetFromSpec(
     markType: nextChartType,
     sort: params.sort ?? base.sort,
     swapped: params.swapped ?? base.swapped,
-    colorEncoding: params.colorEncoding ?? base.colorEncoding,
+    colorEncoding: dimensionOnlyScatterColor
+      ? "group"
+      : (params.colorEncoding ?? base.colorEncoding),
     stackedNormalized: params.stackedNormalized ?? base.stackedNormalized,
     donut: params.donut ?? base.donut,
     lineTrajectory: params.lineTrajectory ?? base.lineTrajectory,

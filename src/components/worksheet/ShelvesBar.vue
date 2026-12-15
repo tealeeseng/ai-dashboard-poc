@@ -6,6 +6,7 @@ import {
   type Dimension,
 } from "@/lib/dashboard";
 import {
+  COLOR_ENCODING_LABELS,
   NUMERIC_FIELD_LABELS,
   WORKSHEET_MEASURE_PILL_LABELS,
   numericFieldSchema,
@@ -333,7 +334,22 @@ function onXMeasureChange(event: Event): void {
                 </option>
               </select>
             </div>
-            <div class="tb-pill is-dimension">
+            <div v-if="worksheet.breakdown" class="tb-pill is-dimension">
+              <select
+                class="tb-pill-select"
+                :value="worksheet.breakdown"
+                aria-label="Scatter color dimension"
+                @change="onBreakdownChange"
+              >
+                <option v-for="d in dimensions" :key="d" :value="d">
+                  Color: {{ DIMENSION_LABELS[d] }}
+                </option>
+              </select>
+            </div>
+            <div
+              v-else-if="worksheet.colorEncoding === 'group'"
+              class="tb-pill is-dimension"
+            >
               <select
                 class="tb-pill-select"
                 :value="worksheet.dimension"
@@ -345,6 +361,9 @@ function onXMeasureChange(event: Event): void {
                 </option>
               </select>
             </div>
+            <span v-else class="tb-shelf-chip">
+              Color: {{ COLOR_ENCODING_LABELS[worksheet.colorEncoding] }}
+            </span>
           </template>
 
           <template v-else-if="isGroupScatter">
