@@ -1,7 +1,5 @@
-import {
-  FILTER_FIELD_LABELS,
-  type FieldFilter,
-} from "@/lib/worksheet";
+import { defaultColumnLabel } from "./schema";
+import type { FieldFilter } from "@/lib/worksheet";
 
 export const SERIES_COLORS = [
   "var(--tb-cat-1)",
@@ -164,7 +162,7 @@ export function pieArcPath(
 }
 
 export function formatFilterChip(filter: FieldFilter): string {
-  const name = FILTER_FIELD_LABELS[filter.field] ?? filter.field;
+  const name = defaultColumnLabel(filter.field);
   const opLabel =
     filter.op === "eq"
       ? "="

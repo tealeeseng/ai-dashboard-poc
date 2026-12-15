@@ -2,11 +2,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { BuiltInAgent, CopilotRuntime } from "@copilotkit/runtime/v2";
 import { createCopilotNodeListener } from "@copilotkit/runtime/v2/node";
 import { dashboardQuerySchema } from "../src/lib/dashboard";
+import { deriveTableFields } from "../src/lib/schema";
 import { getDashboardData } from "./queries";
-import { SYSTEM_PROMPT } from "./prompt";
+import { buildSystemPrompt } from "./prompt";
+import { getTableSchema, TableNotFoundError } from "./schema";
 import {
+  buildWorksheetQueryRequestSchema,
   getWorksheetData,
-  worksheetQueryRequestSchema,
 } from "./worksheetQueries";
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -57,6 +59,20 @@ async function handleDashboard(
   sendJson(res, 200, data);
 }
 
+async function handleSchema(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method !== "GET") {
+    res.setHeader("allow", "GET");
+    sendJson(res, 405, { error: "Method not allowed" });
+    return;
+  }
+
+  const schema = await getTableSchema();
+  sendJson(res, 200, schema);
+}
+
 async function handleWorksheet(
   req: IncomingMessage,
   res: ServerResponse,
@@ -76,21 +92,28 @@ async function handleWorksheet(
     return;
   }
 
-  const parsed = worksheetQueryRequestSchema.safeParse(rawBody);
+  const fields = deriveTableFields(await getTableSchema());
+  const parsed = buildWorksheetQueryRequestSchema(fields).safeParse(rawBody);
   if (!parsed.success) {
     sendJson(res, 400, { error: "Invalid worksheet query", issues: parsed.error.issues });
     return;
   }
 
-  const data = await getWorksheetData(parsed.data);
+  const data = await getWorksheetData(parsed.data, fields);
   sendJson(res, 200, data);
 }
 
 export async function startServer(): Promise<void> {
   const model = process.env.COPILOT_MODEL ?? "openai:gpt-6-luna";
+  let prompt = buildSystemPrompt();
+  try {
+    prompt = buildSystemPrompt(deriveTableFields(await getTableSchema()));
+  } catch (error) {
+    console.error("Could not introspect table schema for the system prompt:", error);
+  }
   const runtime = new CopilotRuntime({
     agents: {
-      default: new BuiltInAgent({ model, prompt: SYSTEM_PROMPT, maxSteps: 4 }),
+      default: new BuiltInAgent({ model, prompt, maxSteps: 4 }),
     },
   });
 
@@ -111,6 +134,10 @@ export async function startServer(): Promise<void> {
           await copilot(req, res);
           return;
         }
+        if (url.pathname === "/api/schema") {
+          await handleSchema(req, res);
+          return;
+        }
         if (url.pathname === "/api/dashboard") {
           await handleDashboard(req, res, url);
           return;
@@ -121,6 +148,11 @@ export async function startServer(): Promise<void> {
         }
         sendJson(res, 404, { error: "Not found" });
       } catch (error) {
+        if (error instanceof TableNotFoundError) {
+          if (!res.headersSent) sendJson(res, 404, { error: error.message });
+          else res.end();
+          return;
+        }
         console.error("Request failed:", error);
         if (!res.headersSent) sendJson(res, 500, { error: "Internal server error" });
         else res.end();

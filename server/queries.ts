@@ -98,7 +98,7 @@ export const DIMENSION_COLUMNS: Record<Dimension, string> = {
   health: "health",
 };
 
-const DIMENSION_VALUE_LABELS: Partial<Record<Dimension, Record<string, string>>> = {
+const DIMENSION_VALUE_LABELS: Partial<Record<string, Record<string, string>>> = {
   address: { U: "Urban", R: "Rural" },
   famsize: { GT3: ">3", LE3: "≤3" },
   pstatus: { T: "Together", A: "Apart" },
@@ -158,7 +158,7 @@ function buildWhere(filters: Filters): { sql: string; params: string[] } {
 }
 
 export function formatDimensionValue(
-  dimension: Dimension,
+  dimension: string,
   value: string | number | boolean,
 ): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";

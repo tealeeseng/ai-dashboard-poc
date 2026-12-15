@@ -8,37 +8,30 @@ import {
 import { z } from "zod";
 import {
   DEFAULT_FILTERS,
-  DIMENSION_LABELS,
-  dimensionSchema,
   measureSchema,
   schoolSchema,
   sexSchema,
   supportSchema,
-  type Dimension,
   type FilterKey,
   type Filters,
 } from "@/lib/dashboard";
 import { formatFilterChip, seriesColor } from "@/lib/chartEngine";
 import { formatAverage, formatNumber, formatPercent } from "@/lib/format";
+import { createFieldEnumSchema } from "@/lib/schema";
 import {
   COLOR_ENCODING_LABELS,
-  FILTER_FIELD_LABELS,
-  NUMERIC_FIELD_LABELS,
   WORKSHEET_MEASURE_LABELS,
   cloneWorksheetConfig,
   colorEncodingSchema,
   createDefaultWorksheet,
   fieldFilterOpSchema,
-  filterFieldSchema,
   granularitySchema,
   markTypeSchema,
-  numericFieldSchema,
   resolveAutoChartType,
   sortOrderSchema,
   worksheetMeasureSchema,
   type FieldFilter,
   type FieldFilterOp,
-  type FilterField,
   type MarkType,
   type MenuDefinition,
   type RightPanelTab,
@@ -49,6 +42,7 @@ import {
   type WorksheetMeasure,
   type WorksheetQueryResponse,
 } from "@/lib/worksheet";
+import { useTableFields } from "@/composables/useTableSchema";
 import {
   fetchWorksheetData,
   useWorksheetData,
@@ -70,10 +64,12 @@ defineProps<{ chatError: string | null }>();
 const emit = defineEmits<{ "clear-error": [] }>();
 
 const { data, pending, error, loadWorksheet, restore } = useWorksheetData();
+const fields = useTableFields();
+const fieldLabel = (name: string) => fields.labels[name] ?? name;
 
-const dataSource = "maths · Postgres";
+const dataSource = `${fields.table} · Postgres`;
 
-const initialSheet = createDefaultWorksheet("sheet-1", "Worksheet 1");
+const initialSheet = createDefaultWorksheet("sheet-1", "Worksheet 1", fields);
 const worksheets = ref<WorksheetConfig[]>([initialSheet]);
 const sheetDataCache = ref<Record<string, WorksheetQueryResponse | null>>({});
 const undoStacks = ref<Record<string, WorksheetConfig[]>>({});
@@ -90,11 +86,15 @@ const helpDialogEl = ref<HTMLDialogElement | null>(null);
 const rightTabEls = ref<HTMLButtonElement[]>([]);
 
 // Dynamic field filter builder inputs (Cards tab)
-const newFilterField = ref<FilterField>("failures");
+const newFilterField = ref<string>(
+  fields.filterFields.includes("failures")
+    ? "failures"
+    : (fields.filterFields[0] ?? ""),
+);
 const newFilterOp = ref<FieldFilterOp>("gt");
 const newFilterValue = ref<string>("0");
 
-const filterFields = filterFieldSchema.options;
+const filterFields = fields.filterFields;
 
 const activeWorksheet = computed<WorksheetConfig>(() => {
   return (
@@ -117,7 +117,7 @@ const sheetTabs = computed<readonly SheetTab[]>(() => [
   { id: "dashboard", label: "Dashboard", kind: "dashboard" },
 ]);
 
-const dimensions = dimensionSchema.options;
+const dimensions = fields.dimensions;
 const measures = worksheetMeasureSchema.options;
 
 const populatedSheets = computed(() =>
@@ -305,7 +305,7 @@ function createWorksheet(copyFrom?: WorksheetConfig): WorksheetConfig {
   const name = `Worksheet ${nextNum}`;
   const created = copyFrom
     ? { ...cloneWorksheetConfig(copyFrom), id, name }
-    : createDefaultWorksheet(id, name);
+    : createDefaultWorksheet(id, name, fields);
   worksheets.value = [...worksheets.value, created];
   activeWorksheetId.value = id;
   activeTabId.value = id;
@@ -368,7 +368,7 @@ function refresh(): void {
 
 function clearSheet(): void {
   const current = activeWorksheet.value;
-  const blank = createDefaultWorksheet(current.id, current.name);
+  const blank = createDefaultWorksheet(current.id, current.name, fields);
   pushUndo(current);
   replaceWorksheet(blank);
   sheetDataCache.value[current.id] = null;
@@ -383,7 +383,7 @@ function loadDefaultWorksheet(): void {
   void mutateWorksheet({ populated: true }, { forceFetch: true });
 }
 
-function pickDimension(dimension: Dimension): void {
+function pickDimension(dimension: string): void {
   if (!isWorksheetTab.value) activeTabId.value = activeWorksheet.value.id;
   const current = activeWorksheet.value;
   const resolved = resolveAutoChartType(
@@ -642,12 +642,14 @@ useAgentContext({
       : null,
     histogramSummary: data.value?.histogram ?? null,
     boxplotSummary: data.value?.boxplots ?? null,
-    dimensions: dimensionSchema.options,
+    table: fields.table,
+    dimensions: fields.dimensions,
     measures: worksheetMeasureSchema.options,
-    numericFields: numericFieldSchema.options,
-    filterFields: filterFieldSchema.options,
+    numericFields: fields.numericFields,
+    filterFields: fields.filterFields,
     chartTypes: markTypeSchema.options,
-    dimensionLabels: DIMENSION_LABELS,
+    dimensionLabels: fields.labels,
+    fieldKinds: fields.kinds,
     measureLabels: WORKSHEET_MEASURE_LABELS,
     definitions: {
       g1: "first-period grade, 0-20",
@@ -660,8 +662,12 @@ useAgentContext({
   }),
 });
 
+const dimensionFieldSchema = createFieldEnumSchema(fields.dimensions);
+const numericFieldValueSchema = createFieldEnumSchema(fields.numericFields);
+const filterFieldValueSchema = createFieldEnumSchema(fields.filterFields);
+
 const toolFieldFilterSchema = z.object({
-  field: filterFieldSchema,
+  field: filterFieldValueSchema,
   op: fieldFilterOpSchema,
   value: z.union([z.string(), z.number(), z.boolean()]),
 });
@@ -671,8 +677,8 @@ const chartSpecSchema = z.object({
     .optional()
     .describe("Chart type: automatic, bar, stacked-bar, line, area, scatter, pie, heatmap, treemap, histogram, boxplot, lollipop, text."),
   markType: markTypeSchema.optional().describe("Alias for chartType."),
-  dimension: dimensionSchema.optional().describe("Primary grouping dimension."),
-  breakdown: dimensionSchema
+  dimension: dimensionFieldSchema.optional().describe("Primary grouping dimension."),
+  breakdown: dimensionFieldSchema
     .nullable()
     .optional()
     .describe("Secondary breakdown/split dimension for 2D charts (stacked-bar, grouped bar, heatmap, pivot, colored scatter/histogram)."),
@@ -682,13 +688,13 @@ const chartSpecSchema = z.object({
   xMeasure: worksheetMeasureSchema
     .optional()
     .describe("X-axis measure for group-level scatter/bubble plots."),
-  xField: numericFieldSchema
+  xField: numericFieldValueSchema
     .optional()
     .describe("X-axis numeric column for student-level scatter plots."),
-  yField: numericFieldSchema
+  yField: numericFieldValueSchema
     .optional()
     .describe("Y-axis numeric column for student-level scatter plots."),
-  metricField: numericFieldSchema
+  metricField: numericFieldValueSchema
     .optional()
     .describe("Numeric column for histogram or box plot distributions."),
   granularity: granularitySchema
@@ -702,7 +708,7 @@ const chartSpecSchema = z.object({
     .array(toolFieldFilterSchema)
     .max(12)
     .optional()
-    .describe("Dynamic filters on any of the 33 columns (e.g., { field: 'failures', op: 'gt', value: 0 })."),
+    .describe(`Dynamic filters on any of the ${fields.filterFields.length} columns (e.g., { field: 'failures', op: 'gt', value: 0 }).`),
   sort: sortOrderSchema.optional(),
   swapped: z.boolean().optional(),
   colorEncoding: colorEncodingSchema.optional(),
@@ -791,7 +797,7 @@ useFrontendTool(
   {
     name: "configure_worksheet",
     description:
-      "Configure or generate any chart on the active worksheet: choose from 13 chart types (bar, stacked-bar, line, area, scatter, pie, heatmap, treemap, histogram, boxplot, lollipop, text, automatic), set dimension, breakdown split, measure, numeric X/Y/metric fields, dynamic fieldFilters on any of the 33 columns, sort, swap, trend/average/pass lines, Top N, or open a new sheet.",
+      `Configure or generate any chart on the active worksheet: choose from 13 chart types (bar, stacked-bar, line, area, scatter, pie, heatmap, treemap, histogram, boxplot, lollipop, text, automatic), set dimension, breakdown split, measure, numeric X/Y/metric fields, dynamic fieldFilters on any of the ${fields.filterFields.length} columns, sort, swap, trend/average/pass lines, Top N, or open a new sheet.`,
     parameters: configureWorksheetSchema,
     handler: async (params) => {
       if (params.newSheet) {
@@ -802,7 +808,7 @@ useFrontendTool(
 
       const current = activeWorksheet.value;
       const base = params.reset
-        ? createDefaultWorksheet(current.id, current.name)
+        ? createDefaultWorksheet(current.id, current.name, fields)
         : cloneWorksheetConfig(current);
 
       const nextCfg = buildWorksheetFromSpec(base, params);
@@ -851,7 +857,7 @@ useFrontendTool(
         const id = `sheet-${baseTime}-${i + 1}`;
         const name = spec.title ?? `Chart ${i + 1}`;
         const cfg = buildWorksheetFromSpec(
-          createDefaultWorksheet(id, name),
+          createDefaultWorksheet(id, name, fields),
           spec,
         );
         createdSheets.push(cfg);
@@ -936,7 +942,7 @@ useFrontendTool(
 );
 
 const analysisPatchSchema = z.object({
-  dimension: dimensionSchema
+  dimension: dimensionFieldSchema
     .optional()
     .describe("Grouping dimension for the worksheet."),
   measure: measureSchema
@@ -1342,7 +1348,7 @@ onUnmounted(() => {
                 <span>
                   {{
                     activeWorksheet.breakdown
-                      ? DIMENSION_LABELS[activeWorksheet.breakdown]
+                      ? fieldLabel(activeWorksheet.breakdown)
                       : COLOR_ENCODING_LABELS[activeWorksheet.colorEncoding]
                   }}
                 </span>
@@ -1388,13 +1394,13 @@ onUnmounted(() => {
             <section class="tb-right-card">
               <header class="tb-right-card-head">
                 <h3>Field Filters</h3>
-                <span>Any of 33 columns</span>
+                <span>Any of {{ filterFields.length }} columns</span>
               </header>
 
               <form class="tb-ff-form" @submit.prevent="addFieldFilter">
                 <select v-model="newFilterField" aria-label="Filter column">
                   <option v-for="f in filterFields" :key="f" :value="f">
-                    {{ FILTER_FIELD_LABELS[f] }}
+                    {{ fieldLabel(f) }}
                   </option>
                 </select>
                 <select v-model="newFilterOp" aria-label="Filter operator">
@@ -1549,7 +1555,7 @@ onUnmounted(() => {
           </li>
           <li>
             <strong>Any-Column Filters:</strong> Open the <em>Cards</em> tab on
-            the right to add filters on any of the 33 dataset columns.
+            the right to add filters on any of the {{ fields.columns.length }} dataset columns.
           </li>
           <li>
             <strong>Conversation &amp; Multi-Chart Dashboards:</strong> Ask in

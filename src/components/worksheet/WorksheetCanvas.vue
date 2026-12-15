@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useTableFields } from "@/composables/useTableSchema";
 import {
-  DIMENSION_LABELS,
   FILTER_LABELS,
   FILTER_OPTIONS,
   type FilterKey,
@@ -10,7 +10,6 @@ import { formatFilterChip } from "@/lib/chartEngine";
 import { formatAverage, formatNumber, formatPercent } from "@/lib/format";
 import {
   MARK_TYPE_LABELS,
-  NUMERIC_FIELD_LABELS,
   WORKSHEET_MEASURE_LABELS,
   resolveAutoChartType,
   type WorksheetCanvasEmits,
@@ -21,9 +20,11 @@ import DynamicChart from "./DynamicChart.vue";
 
 const props = defineProps<WorksheetCanvasProps>();
 const emit = defineEmits<WorksheetCanvasEmits>();
+const fields = useTableFields();
+const fieldLabel = (name: string) => fields.labels[name] ?? name;
 
 const dimensionLabel = computed(
-  () => DIMENSION_LABELS[props.worksheet.dimension],
+  () => fieldLabel(props.worksheet.dimension),
 );
 const measureLabel = computed(
   () => WORKSHEET_MEASURE_LABELS[props.worksheet.measure],
@@ -40,18 +41,18 @@ const resolvedType = computed(() =>
 const sheetTitle = computed(() => {
   if (props.worksheet.customTitle) return props.worksheet.customTitle;
   if (resolvedType.value === "histogram") {
-    return `Distribution of ${NUMERIC_FIELD_LABELS[props.worksheet.metricField]}`;
+    return `Distribution of ${fieldLabel(props.worksheet.metricField)}`;
   }
   if (resolvedType.value === "boxplot") {
-    return `${NUMERIC_FIELD_LABELS[props.worksheet.metricField]} by ${dimensionLabel.value}`;
+    return `${fieldLabel(props.worksheet.metricField)} by ${dimensionLabel.value}`;
   }
   if (resolvedType.value === "scatter") {
     return props.worksheet.granularity === "student"
-      ? `${NUMERIC_FIELD_LABELS[props.worksheet.yField]} vs. ${NUMERIC_FIELD_LABELS[props.worksheet.xField]}`
+      ? `${fieldLabel(props.worksheet.yField)} vs. ${fieldLabel(props.worksheet.xField)}`
       : `${measureLabel.value} vs. ${WORKSHEET_MEASURE_LABELS[props.worksheet.xMeasure]}`;
   }
   const split = props.worksheet.breakdown
-    ? ` × ${DIMENSION_LABELS[props.worksheet.breakdown]}`
+    ? ` × ${fieldLabel(props.worksheet.breakdown)}`
     : "";
   return `${measureLabel.value} by ${dimensionLabel.value}${split}`;
 });

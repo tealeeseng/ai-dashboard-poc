@@ -28,7 +28,7 @@ Open http://localhost:5173.
 
 **Dashboard (`/`)** — Filters the cohort by school, sex, and support program. Shows four KPIs, grade distribution, study-time averages, school × sex averages, a study-time × support heatmap, and the cross-tab explorer. The explorer groups by any of 23 dimensions and shows a ranked bar view, a pass-rate/grade bubble view, and a G1→G2→G3 trajectory. Every chart has an expandable semantic data table; axes fit the current groups and state when they are zoomed.
 
-**Ask the data (`/ask`)** — Chat on the left, live dashboard on the right. The copilot calls `set_dashboard_filters` for cohort filters and `set_dashboard_analysis` to change the grouping dimension or measure. The live KPIs, controls, and three requested-chart views update before the answer streams. The live view also has manual filters and explorer controls. Its state is independent of the main dashboard.
+**Ask the data (`/ask`)** — Chat on the left, live dashboard on the right. The copilot calls `set_dashboard_filters` for cohort filters and `set_dashboard_analysis` to change the grouping dimension or measure. The live KPIs, controls, and three requested-chart views update before the answer streams. The live view also has manual filters and explorer controls. Its state is independent of the main dashboard. Worksheet field lists, labels, and request validation are derived at runtime from `GET /api/schema`, so added or renamed columns appear after reload without editing the client or server allowlists.
 
 CopilotKit and its chat surface are lazy-loaded with the `/ask` route, so the main dashboard does not download them until you navigate.
 
@@ -37,6 +37,7 @@ CopilotKit and its chat surface are lazy-loaded with the `/ask` route, so the ma
 | Variable | Default | Purpose |
 |---|---|---|
 | `DATABASE_URL` | `postgresql://dashboard:dashboard@localhost:5432/dashboard` | Postgres connection |
+| `TABLE_NAME` | `maths` | Table introspected by `GET /api/schema` and queried by the worksheet API |
 | `PORT` | `8200` | Runtime server port |
 | `OPENAI_BASE_URL` | unset | OpenAI-compatible endpoint; non-OpenAI hosts use Chat Completions |
 | `OPENAI_API_KEY` | unset | Model credential, read only by the runtime server |
@@ -46,10 +47,13 @@ CopilotKit and its chat surface are lazy-loaded with the `/ask` route, so the ma
 ## Data API
 
 ```
+GET /api/schema
 GET /api/dashboard?school=all&sex=all&support=all&dimension=studytime&measure=avgG3
 ```
 
-The response contains filters, KPIs, cross-tab rows, grade distribution, study-time and school × sex averages, and the heatmap. Unknown dimensions and measures return HTTP 400; every grouping and filter value is validated against a closed allowlist before it reaches SQL. The model cannot run arbitrary SQL.
+`GET /api/schema` introspects `information_schema.columns` for `TABLE_NAME` and returns the table name plus each column's name, Postgres data type, coarse kind (`text`, `num`, `bool`), nullability, and ordinal position. The `/ask` worksheet fetches this once before mounting and validates every requested dimension, filter field, and numeric field against the live catalog; identifiers are quoted, and values remain bound parameters.
+
+The dashboard response contains filters, KPIs, cross-tab rows, grade distribution, study-time and school × sex averages, and the heatmap. Unknown dimensions and measures return HTTP 400; `/api/dashboard` remains validated against its closed allowlist. The model cannot run arbitrary SQL.
 
 ## Layout
 
@@ -62,9 +66,12 @@ The response contains filters, KPIs, cross-tab rows, grade distribution, study-t
 | `src/components/Dashboard.vue` | Filters, KPIs, explorer, fixed charts |
 | `src/components/AnalysisExplorer.vue` | Cross-tab controls, three chart views, data table |
 | `src/lib/dashboard.ts` | Filter, dimension, measure, and response contract |
+| `src/lib/schema.ts` | Shared table schema contract, field derivation, and label fallbacks |
 | `src/lib/scale.ts` | Adaptive axis domains and ticks |
+| `src/composables/useTableSchema.ts` | Fetches `/api/schema` and exposes live worksheet fields |
+| `server/schema.ts` | Postgres catalog introspection for `GET /api/schema` |
 | `server/queries.ts` | Parameterized Postgres aggregates and cross-tabs |
-| `server/server.ts` | `/api/dashboard` plus the CopilotKit runtime |
+| `server/server.ts` | `/api/schema`, `/api/dashboard`, `/api/worksheet`, plus the CopilotKit runtime |
 | `db/init/` | Table schema and CSV load used by Compose |
 
 ## Checks

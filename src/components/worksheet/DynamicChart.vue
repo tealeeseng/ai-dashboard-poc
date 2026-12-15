@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { DIMENSION_LABELS } from "@/lib/dashboard";
+import { useTableFields } from "@/composables/useTableSchema";
 import {
   formatAverage,
   formatNumber,
@@ -16,7 +16,6 @@ import {
   truncateLabel,
 } from "@/lib/chartEngine";
 import {
-  NUMERIC_FIELD_LABELS,
   WORKSHEET_MEASURE_LABELS,
   resolveAutoChartType,
   type ConcreteChartType,
@@ -32,17 +31,19 @@ const props = defineProps<{
   data: WorksheetQueryResponse;
 }>();
 
+const fields = useTableFields();
+const fieldLabel = (name: string) => fields.labels[name] ?? name;
 const hoveredDetail = ref<string | null>(null);
 
 const dimensionLabel = computed(
-  () => DIMENSION_LABELS[props.worksheet.dimension],
+  () => fieldLabel(props.worksheet.dimension),
 );
 const measureLabel = computed(
   () => WORKSHEET_MEASURE_LABELS[props.worksheet.measure],
 );
 const breakdownLabel = computed(() =>
   props.worksheet.breakdown
-    ? DIMENSION_LABELS[props.worksheet.breakdown]
+    ? fieldLabel(props.worksheet.breakdown)
     : null,
 );
 
@@ -716,7 +717,7 @@ const histogramModel = computed(() => {
             w: barW,
             h: Math.max(0, V_PAD.top + V_PLOT_H - y),
             color: "var(--tb-accent)",
-            detail: `${NUMERIC_FIELD_LABELS[hist.field]} [${bin.label}]: ${bin.count} students`,
+            detail: `${fieldLabel(hist.field)} [${bin.label}]: ${bin.count} students`,
           },
         ],
       };
@@ -738,7 +739,7 @@ const histogramModel = computed(() => {
         w: barW,
         h: Math.max(0, yBot - yTop),
         color: seriesColor(si),
-        detail: `${NUMERIC_FIELD_LABELS[hist.field]} [${bin.label}] · ${seriesLabels.get(sk) ?? sk}: ${cnt} students`,
+        detail: `${fieldLabel(hist.field)} [${bin.label}] · ${seriesLabels.get(sk) ?? sk}: ${cnt} students`,
       };
     });
     return {
@@ -755,7 +756,7 @@ const histogramModel = computed(() => {
     hist.field === "g1" || hist.field === "g2" || hist.field === "g3";
 
   return {
-    fieldLabel: NUMERIC_FIELD_LABELS[hist.field],
+    fieldLabel: fieldLabel(hist.field),
     mean: hist.mean,
     meanX: hist.mean !== null ? xForVal(hist.mean) : null,
     passX:
@@ -808,7 +809,7 @@ const boxplotModel = computed(() => {
     bp.field === "g1" || bp.field === "g2" || bp.field === "g3";
 
   return {
-    fieldLabel: NUMERIC_FIELD_LABELS[bp.field],
+    fieldLabel: fieldLabel(bp.field),
     ticks,
     yPos,
     xPos,

@@ -1,18 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import {
-  DIMENSION_LABELS,
-  dimensionSchema,
-  type Dimension,
-} from "@/lib/dashboard";
+import { useTableFields } from "@/composables/useTableSchema";
 import {
   COLOR_ENCODING_LABELS,
-  NUMERIC_FIELD_LABELS,
   WORKSHEET_MEASURE_PILL_LABELS,
-  numericFieldSchema,
   resolveAutoChartType,
   worksheetMeasureSchema,
-  type NumericField,
   type ShelvesBarEmits,
   type ShelvesBarProps,
   type WorksheetMeasure,
@@ -20,11 +13,13 @@ import {
 
 const props = defineProps<ShelvesBarProps>();
 const emit = defineEmits<ShelvesBarEmits>();
+const fields = useTableFields();
+const fieldLabel = (name: string) => fields.labels[name] ?? name;
 
 const dragTarget = ref<"columns" | "rows" | "breakdown" | null>(null);
-const dimensions = dimensionSchema.options;
+const dimensions = fields.dimensions;
 const measures = worksheetMeasureSchema.options;
-const numericFields = numericFieldSchema.options;
+const numericFields = fields.numericFields;
 
 const resolvedType = computed(() => resolveAutoChartType(props.worksheet));
 const isStudentScatter = computed(
@@ -71,17 +66,14 @@ function onDrop(
     };
     if (shelf === "breakdown") {
       if (parsed.kind !== "dimension") return;
-      const dim = dimensionSchema.safeParse(parsed.key);
-      if (dim.success) {
-        emit("update-worksheet", { breakdown: dim.data, populated: true });
-      }
+      if (!fields.dimensions.includes(parsed.key)) return;
+      emit("update-worksheet", { breakdown: parsed.key, populated: true });
       return;
     }
 
     if (parsed.kind === "dimension") {
-      const dim = dimensionSchema.safeParse(parsed.key);
-      if (!dim.success) return;
-      emit("pick-dimension", dim.data);
+      if (!fields.dimensions.includes(parsed.key)) return;
+      emit("pick-dimension", parsed.key);
       const wantsSwapped = shelf === "rows";
       if (props.worksheet.swapped !== wantsSwapped) emit("swap");
     } else if (parsed.kind === "measure") {
@@ -97,7 +89,7 @@ function onDrop(
 }
 
 function onDimChange(event: Event): void {
-  emit("pick-dimension", (event.target as HTMLSelectElement).value as Dimension);
+  emit("pick-dimension", (event.target as HTMLSelectElement).value);
 }
 
 function onMeasChange(event: Event): void {
@@ -107,7 +99,7 @@ function onMeasChange(event: Event): void {
 function onBreakdownChange(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
   emit("update-worksheet", {
-    breakdown: value ? (value as Dimension) : null,
+    breakdown: value || null,
     populated: true,
   });
 }
@@ -116,7 +108,7 @@ function onNumericFieldChange(
   key: "xField" | "yField" | "metricField",
   event: Event,
 ): void {
-  const value = (event.target as HTMLSelectElement).value as NumericField;
+  const value = (event.target as HTMLSelectElement).value;
   emit("update-worksheet", { [key]: value, populated: true });
 }
 
@@ -150,7 +142,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onNumericFieldChange('xField', $event)"
               >
                 <option v-for="f in numericFields" :key="f" :value="f">
-                  X: {{ NUMERIC_FIELD_LABELS[f] }}
+                  X: {{ fieldLabel(f) }}
                 </option>
               </select>
             </div>
@@ -180,7 +172,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onNumericFieldChange('metricField', $event)"
               >
                 <option v-for="f in numericFields" :key="f" :value="f">
-                  BIN({{ NUMERIC_FIELD_LABELS[f] }})
+                  BIN({{ fieldLabel(f) }})
                 </option>
               </select>
             </div>
@@ -196,7 +188,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onDimChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  {{ DIMENSION_LABELS[d] }}
+                  {{ fieldLabel(d) }}
                 </option>
               </select>
             </div>
@@ -208,7 +200,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onNumericFieldChange('metricField', $event)"
               >
                 <option v-for="f in numericFields" :key="f" :value="f">
-                  DIST({{ NUMERIC_FIELD_LABELS[f] }})
+                  DIST({{ fieldLabel(f) }})
                 </option>
               </select>
             </div>
@@ -223,7 +215,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onDimChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  {{ DIMENSION_LABELS[d] }}
+                  {{ fieldLabel(d) }}
                 </option>
               </select>
               <button
@@ -265,7 +257,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onBreakdownChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  Split: {{ DIMENSION_LABELS[d] }}
+                  Split: {{ fieldLabel(d) }}
                 </option>
               </select>
               <button
@@ -287,7 +279,7 @@ function onXMeasureChange(event: Event): void {
               >
                 <option value="">+ Split / Breakdown…</option>
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  {{ DIMENSION_LABELS[d] }}
+                  {{ fieldLabel(d) }}
                 </option>
               </select>
             </label>
@@ -330,7 +322,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onNumericFieldChange('yField', $event)"
               >
                 <option v-for="f in numericFields" :key="f" :value="f">
-                  Y: {{ NUMERIC_FIELD_LABELS[f] }}
+                  Y: {{ fieldLabel(f) }}
                 </option>
               </select>
             </div>
@@ -342,7 +334,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onBreakdownChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  Color: {{ DIMENSION_LABELS[d] }}
+                  Color: {{ fieldLabel(d) }}
                 </option>
               </select>
             </div>
@@ -357,7 +349,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onDimChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  Color: {{ DIMENSION_LABELS[d] }}
+                  Color: {{ fieldLabel(d) }}
                 </option>
               </select>
             </div>
@@ -387,7 +379,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onDimChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  Group: {{ DIMENSION_LABELS[d] }}
+                  Group: {{ fieldLabel(d) }}
                 </option>
               </select>
             </div>
@@ -406,7 +398,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onNumericFieldChange('metricField', $event)"
               >
                 <option v-for="f in numericFields" :key="f" :value="f">
-                  DIST({{ NUMERIC_FIELD_LABELS[f] }})
+                  DIST({{ fieldLabel(f) }})
                 </option>
               </select>
             </div>
@@ -418,7 +410,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onDimChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  {{ DIMENSION_LABELS[d] }}
+                  {{ fieldLabel(d) }}
                 </option>
               </select>
             </div>
@@ -445,7 +437,7 @@ function onXMeasureChange(event: Event): void {
                 @change="onDimChange"
               >
                 <option v-for="d in dimensions" :key="d" :value="d">
-                  {{ DIMENSION_LABELS[d] }}
+                  {{ fieldLabel(d) }}
                 </option>
               </select>
               <button

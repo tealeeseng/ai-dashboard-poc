@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { DIMENSION_LABELS, type Dimension } from "@/lib/dashboard";
+import { useTableFields } from "@/composables/useTableSchema";
 import {
-  DIMENSION_DATA_TYPES,
   MARK_TYPE_LABELS,
   WORKSHEET_MEASURE_LABELS,
   WORKSHEET_MEASURE_PILL_LABELS,
@@ -14,6 +13,8 @@ import {
 
 const props = defineProps<DataPaneProps>();
 const emit = defineEmits<DataPaneEmits>();
+const fields = useTableFields();
+const fieldLabel = (name: string) => fields.labels[name] ?? name;
 
 const search = ref("");
 const tableExpanded = ref(true);
@@ -30,7 +31,7 @@ const filteredDimensions = computed(() => {
   if (!query) return props.dimensions;
   return props.dimensions.filter(
     (key) =>
-      DIMENSION_LABELS[key].toLowerCase().includes(query) ||
+      fieldLabel(key).toLowerCase().includes(query) ||
       key.toLowerCase().includes(query),
   );
 });
@@ -69,8 +70,8 @@ function onTabKeyDown(index: number, event: KeyboardEvent): void {
   tabEls.value[next]?.focus();
 }
 
-function typeBadge(dimension: Dimension): string {
-  const kind = DIMENSION_DATA_TYPES[dimension];
+function typeBadge(dimension: string): string {
+  const kind = fields.kinds[dimension];
   if (kind === "num") return "#";
   if (kind === "bool") return "T|F";
   return "Abc";
@@ -79,7 +80,7 @@ function typeBadge(dimension: Dimension): string {
 function onDragStart(
   event: DragEvent,
   kind: "dimension" | "measure",
-  key: Dimension | WorksheetMeasure,
+  key: string | WorksheetMeasure,
 ): void {
   if (!event.dataTransfer) return;
   event.dataTransfer.effectAllowed = "copy";
@@ -139,7 +140,7 @@ function onDragStart(
             @click="tableExpanded = !tableExpanded"
           >
             <span aria-hidden="true">{{ tableExpanded ? "▾" : "▸" }}</span>
-            <span>maths</span>
+            <span>{{ fields.table }}</span>
           </button>
 
           <div v-show="tableExpanded" class="tb-folder-content">
@@ -164,7 +165,7 @@ function onDragStart(
                     <span class="tb-type-glyph is-dim" aria-hidden="true">{{
                       typeBadge(key)
                     }}</span>
-                    <span class="tb-field-label">{{ DIMENSION_LABELS[key] }}</span>
+                    <span class="tb-field-label">{{ fieldLabel(key) }}</span>
                   </button>
                 </li>
               </ul>

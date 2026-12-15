@@ -1,16 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import {
-  DIMENSION_LABELS,
-  dimensionSchema,
-} from "@/lib/dashboard";
+import { useTableFields } from "@/composables/useTableSchema";
 import {
   formatAverage,
   formatNumber,
   formatPercent,
 } from "@/lib/format";
 import {
-  DIMENSION_DATA_TYPES,
   WORKSHEET_MEASURE_LABELS,
   worksheetMeasureSchema,
   type DataSourceViewEmits,
@@ -19,18 +15,20 @@ import {
 
 const props = defineProps<DataSourceViewProps>();
 const emit = defineEmits<DataSourceViewEmits>();
+const fields = useTableFields();
+const fieldLabel = (name: string) => fields.labels[name] ?? name;
 
 const mode = ref<"metadata" | "preview">("metadata");
 
 const metadataRows = computed(() => [
-  ...dimensionSchema.options.map((key) => ({
-    key,
-    name: DIMENSION_LABELS[key],
+  ...fields.columns.map((column) => ({
+    key: column.name,
+    name: fieldLabel(column.name),
     role: "Dimension",
     type:
-      DIMENSION_DATA_TYPES[key] === "num"
+      column.kind === "num"
         ? "Number (#)"
-        : DIMENSION_DATA_TYPES[key] === "bool"
+        : column.kind === "bool"
           ? "Boolean (T|F)"
           : "String (Abc)",
   })),
@@ -57,7 +55,7 @@ const metadataRows = computed(() => [
         <h2 class="tb-ds-heading">Tables</h2>
         <div class="tb-ds-table-item">
           <span aria-hidden="true">⊞</span>
-          <span>maths (397 rows, 33 cols)</span>
+          <span>{{ fields.table }} ({{ fields.columns.length }} cols)</span>
         </div>
       </div>
     </aside>
@@ -88,8 +86,8 @@ const metadataRows = computed(() => [
         <div class="tb-ds-noodle-area">
           <div class="tb-ds-node">
             <span class="tb-ds-node-bar" aria-hidden="true" />
-            <span class="tb-ds-node-title">maths</span>
-            <span class="tb-ds-node-sub">UCI Student Performance</span>
+            <span class="tb-ds-node-title">{{ fields.table }}</span>
+            <span class="tb-ds-node-sub">{{ fields.columns.length }} columns · introspected</span>
           </div>
         </div>
       </div>
@@ -149,7 +147,7 @@ const metadataRows = computed(() => [
             <table v-if="data" class="tb-ds-table">
               <thead>
                 <tr>
-                  <th scope="col">{{ DIMENSION_LABELS[worksheet.dimension] }}</th>
+                  <th scope="col">{{ fieldLabel(worksheet.dimension) }}</th>
                   <th scope="col">Students</th>
                   <th scope="col">Avg G1</th>
                   <th scope="col">Avg G2</th>

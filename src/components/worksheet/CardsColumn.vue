@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useTableFields } from "@/composables/useTableSchema";
 import {
-  DIMENSION_LABELS,
   FILTER_LABELS,
   FILTER_OPTIONS,
-  dimensionSchema,
-  type Dimension,
   type FilterKey,
   type Filters,
 } from "@/lib/dashboard";
@@ -14,28 +12,27 @@ import {
   COLOR_ENCODING_LABELS,
   MARK_TYPES,
   MARK_TYPE_LABELS,
-  NUMERIC_FIELD_LABELS,
   WORKSHEET_MEASURE_LABELS,
-  numericFieldSchema,
   resolveAutoChartType,
   worksheetMeasureSchema,
   type CardsColumnEmits,
   type CardsColumnProps,
   type ColorEncoding,
   type MarkType,
-  type NumericField,
   type PageDimension,
   type WorksheetMeasure,
 } from "@/lib/worksheet";
 
 const props = defineProps<CardsColumnProps>();
 const emit = defineEmits<CardsColumnEmits>();
+const fields = useTableFields();
+const fieldLabel = (name: string) => fields.labels[name] ?? name;
 
 const playing = ref(false);
 let playTimer: ReturnType<typeof setInterval> | null = null;
 
-const dimensions = dimensionSchema.options;
-const numericFields = numericFieldSchema.options;
+const dimensions = fields.dimensions;
+const numericFields = fields.numericFields;
 const measures = worksheetMeasureSchema.options;
 
 const resolvedType = computed(() => resolveAutoChartType(props.worksheet));
@@ -175,8 +172,10 @@ const colorModeValue = computed(() => {
 function onColorModeChange(event: Event): void {
   const val = (event.target as HTMLSelectElement).value;
   if (val.startsWith("breakdown:")) {
-    const dim = val.slice("breakdown:".length) as Dimension;
-    emit("update-worksheet", { breakdown: dim, populated: true });
+    emit("update-worksheet", {
+      breakdown: val.slice("breakdown:".length),
+      populated: true,
+    });
     return;
   }
   const enc = val.slice("enc:".length) as ColorEncoding;
@@ -336,7 +335,7 @@ function onColorModeChange(event: Event): void {
                 :key="d"
                 :value="`breakdown:${d}`"
               >
-                Split: {{ DIMENSION_LABELS[d] }}
+                Split: {{ fieldLabel(d) }}
               </option>
             </optgroup>
           </select>
@@ -414,12 +413,12 @@ function onColorModeChange(event: Event): void {
               aria-label="X numeric field"
               @change="
                 emit('update-worksheet', {
-                  xField: ($event.target as HTMLSelectElement).value as NumericField,
+                  xField: ($event.target as HTMLSelectElement).value,
                 })
               "
             >
               <option v-for="f in numericFields" :key="f" :value="f">
-                X: {{ NUMERIC_FIELD_LABELS[f] }}
+                X: {{ fieldLabel(f) }}
               </option>
             </select>
             <select
@@ -428,12 +427,12 @@ function onColorModeChange(event: Event): void {
               aria-label="Y numeric field"
               @change="
                 emit('update-worksheet', {
-                  yField: ($event.target as HTMLSelectElement).value as NumericField,
+                  yField: ($event.target as HTMLSelectElement).value,
                 })
               "
             >
               <option v-for="f in numericFields" :key="f" :value="f">
-                Y: {{ NUMERIC_FIELD_LABELS[f] }}
+                Y: {{ fieldLabel(f) }}
               </option>
             </select>
           </template>
@@ -477,12 +476,12 @@ function onColorModeChange(event: Event): void {
             aria-label="Distribution field"
             @change="
               emit('update-worksheet', {
-                metricField: ($event.target as HTMLSelectElement).value as NumericField,
+                metricField: ($event.target as HTMLSelectElement).value,
               })
             "
           >
             <option v-for="f in numericFields" :key="f" :value="f">
-              Field: {{ NUMERIC_FIELD_LABELS[f] }}
+              Field: {{ fieldLabel(f) }}
             </option>
           </select>
           <select
@@ -574,11 +573,11 @@ function onColorModeChange(event: Event): void {
             <span>
               {{
                 worksheet.breakdown
-                  ? `Split: ${DIMENSION_LABELS[worksheet.breakdown]}`
+                  ? `Split: ${fieldLabel(worksheet.breakdown)}`
                   : resolvedType === "scatter" &&
                       worksheet.granularity === "student" &&
                       worksheet.colorEncoding === "group"
-                    ? `Color: ${DIMENSION_LABELS[worksheet.dimension]}`
+                    ? `Color: ${fieldLabel(worksheet.dimension)}`
                     : `Color: ${COLOR_ENCODING_LABELS[worksheet.colorEncoding]}`
               }}
             </span>

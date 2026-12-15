@@ -1,23 +1,20 @@
 import { z } from "zod";
 import {
-  dimensionSchema,
   filtersSchema,
   type Filters,
   type Kpis,
 } from "../src/lib/dashboard";
+import type { ColumnKind, TableFields } from "../src/lib/schema";
 import {
-  NUMERIC_FIELD_LABELS,
   WORKSHEET_MEASURE_LABELS,
-  fieldFilterSchema,
+  fieldFilterOpSchema,
+  fieldFilterValueSchema,
   granularitySchema,
   markTypeSchema,
-  numericFieldSchema,
   worksheetMeasureSchema,
   type BoxPlotGroup,
   type FieldFilter,
-  type FilterField,
   type HistogramBin,
-  type NumericField,
   type ScatterPoint,
   type ScatterRegression,
   type WorksheetGroupRow,
@@ -27,79 +24,82 @@ import {
   type WorksheetQueryResponse,
 } from "../src/lib/worksheet";
 import { pool } from "./db";
-import { DIMENSION_COLUMNS, formatDimensionValue } from "./queries";
+import { formatDimensionValue } from "./queries";
+import { quoteIdentifier } from "./schema";
 
-export const worksheetQueryRequestSchema = z.object({
-  dimension: dimensionSchema.default("studytime"),
-  breakdown: dimensionSchema.nullable().default(null),
-  measure: worksheetMeasureSchema.default("avgG3"),
-  xMeasure: worksheetMeasureSchema.default("passRate"),
-  xField: numericFieldSchema.default("g1"),
-  yField: numericFieldSchema.default("g3"),
-  metricField: numericFieldSchema.default("g3"),
-  chartType: markTypeSchema.default("automatic"),
-  granularity: granularitySchema.default("student"),
-  bins: z.number().int().min(2).max(25).default(10),
-  filters: filtersSchema.default({ school: "all", sex: "all", support: "all" }),
-  fieldFilters: z.array(fieldFilterSchema).max(12).default([]),
-});
+function allowedFieldSchema(names: readonly string[], label: string) {
+  const allowed = new Set(names);
+  return z.string().refine((value) => allowed.has(value), {
+    message: `${label} must be a column in this table (allowed: ${names.join(", ")})`,
+  });
+}
 
-type ColumnMeta = { col: string; kind: "text" | "bool" | "num" };
+function preferredField(names: readonly string[], preferred: string): string {
+  return names.includes(preferred) ? preferred : (names[0] ?? "");
+}
 
-const ALL_COLUMN_META: Record<FilterField, ColumnMeta> = {
-  school: { col: "school", kind: "text" },
-  sex: { col: "sex", kind: "text" },
-  age: { col: "age", kind: "num" },
-  address: { col: "address", kind: "text" },
-  famsize: { col: "famsize", kind: "text" },
-  pstatus: { col: "pstatus", kind: "text" },
-  medu: { col: "medu", kind: "num" },
-  fedu: { col: "fedu", kind: "num" },
-  mjob: { col: "mjob", kind: "text" },
-  fjob: { col: "fjob", kind: "text" },
-  reason: { col: "reason", kind: "text" },
-  guardian: { col: "guardian", kind: "text" },
-  traveltime: { col: "traveltime", kind: "num" },
-  studytime: { col: "studytime", kind: "num" },
-  failures: { col: "failures", kind: "num" },
-  schoolsup: { col: "schoolsup", kind: "bool" },
-  famsup: { col: "famsup", kind: "bool" },
-  paid: { col: "paid", kind: "bool" },
-  activities: { col: "activities", kind: "bool" },
-  nursery: { col: "nursery", kind: "bool" },
-  higher: { col: "higher", kind: "bool" },
-  internet: { col: "internet", kind: "bool" },
-  romantic: { col: "romantic", kind: "bool" },
-  famrel: { col: "famrel", kind: "num" },
-  freetime: { col: "freetime", kind: "num" },
-  goout: { col: "goout", kind: "num" },
-  dalc: { col: "dalc", kind: "num" },
-  walc: { col: "walc", kind: "num" },
-  health: { col: "health", kind: "num" },
-  absences: { col: "absences", kind: "num" },
-  g1: { col: "g1", kind: "num" },
-  g2: { col: "g2", kind: "num" },
-  g3: { col: "g3", kind: "num" },
+export function buildWorksheetQueryRequestSchema(fields: TableFields) {
+  const dimension = allowedFieldSchema(fields.dimensions, "dimension");
+  const numeric = allowedFieldSchema(fields.numericFields, "numeric field");
+  const filter = allowedFieldSchema(fields.filterFields, "filter field");
+
+  return z.object({
+    dimension: dimension.default(preferredField(fields.dimensions, "studytime")),
+    breakdown: dimension.nullable().default(null),
+    measure: worksheetMeasureSchema.default("avgG3"),
+    xMeasure: worksheetMeasureSchema.default("passRate"),
+    xField: numeric.default(preferredField(fields.numericFields, "g1")),
+    yField: numeric.default(preferredField(fields.numericFields, "g3")),
+    metricField: numeric.default(preferredField(fields.numericFields, "g3")),
+    chartType: markTypeSchema.default("automatic"),
+    granularity: granularitySchema.default("student"),
+    bins: z.number().int().min(2).max(25).default(10),
+    filters: filtersSchema.default({ school: "all", sex: "all", support: "all" }),
+    fieldFilters: z
+      .array(
+        z.object({
+          field: filter,
+          op: fieldFilterOpSchema,
+          value: fieldFilterValueSchema,
+        }),
+      )
+      .max(12)
+      .default([]),
+  });
+}
+
+type ColumnMeta = { colSql: string; kind: ColumnKind };
+
+type QueryContext = {
+  tableSql: string;
+  columns: Record<string, ColumnMeta>;
+  labels: Record<string, string>;
 };
 
-const NUMERIC_COLUMNS: Record<NumericField, string> = {
-  g3: "g3",
-  g2: "g2",
-  g1: "g1",
-  absences: "absences",
-  age: "age",
-  failures: "failures",
-  studytime: "studytime",
-  traveltime: "traveltime",
-  medu: "medu",
-  fedu: "fedu",
-  famrel: "famrel",
-  freetime: "freetime",
-  goout: "goout",
-  dalc: "dalc",
-  walc: "walc",
-  health: "health",
-};
+function buildQueryContext(fields: TableFields): QueryContext {
+  const columns: Record<string, ColumnMeta> = {};
+  for (const column of fields.columns) {
+    columns[column.name] = {
+      colSql: quoteIdentifier(column.name),
+      kind: column.kind,
+    };
+  }
+  return {
+    tableSql: quoteIdentifier(fields.table),
+    columns,
+    labels: fields.labels,
+  };
+}
+
+function requireColumn(ctx: QueryContext, name: string): ColumnMeta {
+  const column = ctx.columns[name];
+  if (!column) throw new Error(`Unknown column: ${name}`);
+  return column;
+}
+
+function columnLabel(ctx: QueryContext, name: string): string {
+  return ctx.labels[name] ?? name;
+}
 
 const MEASURE_KEYS: Record<
   WorksheetMeasure,
@@ -117,7 +117,7 @@ const MEASURE_KEYS: Record<
 };
 
 function coerceSingleValue(
-  kind: ColumnMeta["kind"],
+  kind: ColumnKind,
   raw: string | number | boolean,
 ): string | number | boolean | null {
   if (kind === "bool") {
@@ -137,6 +137,7 @@ function coerceSingleValue(
 function buildDynamicWhere(
   filters: Filters,
   fieldFilters: readonly FieldFilter[],
+  ctx: QueryContext,
 ): { sql: string; params: unknown[] } {
   const clauses: string[] = [];
   const params: unknown[] = [];
@@ -156,7 +157,7 @@ function buildDynamicWhere(
   }
 
   for (const ff of fieldFilters) {
-    const meta = ALL_COLUMN_META[ff.field];
+    const meta = ctx.columns[ff.field];
     if (!meta) continue;
 
     if (ff.op === "in") {
@@ -166,7 +167,7 @@ function buildDynamicWhere(
         .filter((v): v is string | number | boolean => v !== null);
       if (coerced.length === 0) continue;
       params.push(coerced);
-      clauses.push(`${meta.col} = ANY($${params.length})`);
+      clauses.push(`${meta.colSql} = ANY($${params.length})`);
       continue;
     }
 
@@ -192,7 +193,7 @@ function buildDynamicWhere(
                 ? "<"
                 : "<=";
     params.push(coerced);
-    clauses.push(`${meta.col} ${opSql} $${params.length}`);
+    clauses.push(`${meta.colSql} ${opSql} $${params.length}`);
   }
 
   return {
@@ -292,15 +293,16 @@ function computeRegression(
 async function queryHistogram(
   req: WorksheetQueryRequest,
   where: { sql: string; params: unknown[] },
+  ctx: QueryContext,
 ): Promise<WorksheetQueryResponse["histogram"]> {
-  const col = NUMERIC_COLUMNS[req.metricField];
+  const col = requireColumn(ctx, req.metricField).colSql;
   const statsRes = await pool.query<{
     min_val: number | null;
     max_val: number | null;
     mean_val: number | null;
     cnt: number;
   }>(
-    `SELECT min(${col})::float8 AS min_val, max(${col})::float8 AS max_val, round(avg(${col})::numeric, 2)::float8 AS mean_val, count(${col})::int AS cnt FROM maths ${where.sql}`,
+    `SELECT min(${col})::float8 AS min_val, max(${col})::float8 AS max_val, round(avg(${col})::numeric, 2)::float8 AS mean_val, count(${col})::int AS cnt FROM ${ctx.tableSql} ${where.sql}`,
     where.params,
   );
   const stats = statsRes.rows[0];
@@ -310,7 +312,7 @@ async function queryHistogram(
 
   const minVal = stats.min_val;
   const maxVal = stats.max_val;
-  const breakdownCol = req.breakdown ? DIMENSION_COLUMNS[req.breakdown] : null;
+  const breakdownCol = req.breakdown ? requireColumn(ctx, req.breakdown).colSql : null;
   const isDiscreteSmall =
     Number.isInteger(minVal) &&
     Number.isInteger(maxVal) &&
@@ -326,7 +328,7 @@ async function queryHistogram(
       slice_key: string | number | boolean;
       cnt: number;
     }>(
-      `SELECT ${col}::int AS bin_val, ${selectSlice} count(*)::int AS cnt FROM maths ${where.sql} GROUP BY bin_val${groupSlice} ORDER BY bin_val`,
+      `SELECT ${col}::int AS bin_val, ${selectSlice} count(*)::int AS cnt FROM ${ctx.tableSql} ${where.sql} GROUP BY bin_val${groupSlice} ORDER BY bin_val`,
       where.params,
     );
 
@@ -391,7 +393,7 @@ async function queryHistogram(
     slice_key: string | number | boolean;
     cnt: number;
   }>(
-    `SELECT ${bucketExpr} AS bucket, ${selectSlice} count(*)::int AS cnt FROM maths ${where.sql} GROUP BY bucket${groupSlice} ORDER BY bucket`,
+    `SELECT ${bucketExpr} AS bucket, ${selectSlice} count(*)::int AS cnt FROM ${ctx.tableSql} ${where.sql} GROUP BY bucket${groupSlice} ORDER BY bucket`,
     [...where.params, minVal, hiExclusive, numBins],
   );
 
@@ -432,9 +434,10 @@ async function queryHistogram(
 async function queryBoxPlots(
   req: WorksheetQueryRequest,
   where: { sql: string; params: unknown[] },
+  ctx: QueryContext,
 ): Promise<WorksheetQueryResponse["boxplots"]> {
-  const dimCol = DIMENSION_COLUMNS[req.dimension];
-  const metricCol = NUMERIC_COLUMNS[req.metricField];
+  const dimCol = requireColumn(ctx, req.dimension).colSql;
+  const metricCol = requireColumn(ctx, req.metricField).colSql;
   const res = await pool.query<{
     group_key: string | number | boolean;
     cnt: number;
@@ -454,7 +457,7 @@ async function queryBoxPlots(
        round((percentile_cont(0.75) WITHIN GROUP (ORDER BY ${metricCol}))::numeric, 2)::float8 AS q3_val,
        max(${metricCol})::float8 AS max_val,
        round(avg(${metricCol})::numeric, 2)::float8 AS mean_val
-     FROM maths ${where.sql}
+     FROM ${ctx.tableSql} ${where.sql}
      GROUP BY group_key
      ORDER BY group_key`,
     where.params,
@@ -480,11 +483,12 @@ async function queryBoxPlots(
 async function queryStudentScatter(
   req: WorksheetQueryRequest,
   where: { sql: string; params: unknown[] },
+  ctx: QueryContext,
 ): Promise<WorksheetQueryResponse["scatter"]> {
-  const xCol = NUMERIC_COLUMNS[req.xField];
-  const yCol = NUMERIC_COLUMNS[req.yField];
+  const xCol = requireColumn(ctx, req.xField).colSql;
+  const yCol = requireColumn(ctx, req.yField).colSql;
   const colorDim = req.breakdown ?? req.dimension;
-  const colorCol = DIMENSION_COLUMNS[colorDim];
+  const colorCol = requireColumn(ctx, colorDim).colSql;
 
   const res = await pool.query<{
     x_val: number;
@@ -501,7 +505,7 @@ async function queryStudentScatter(
        school,
        sex,
        age
-     FROM maths ${where.sql}
+     FROM ${ctx.tableSql} ${where.sql}
      LIMIT 400`,
     where.params,
   );
@@ -516,14 +520,14 @@ async function queryStudentScatter(
       size: 1,
       seriesKey: String(row.color_key),
       seriesLabel,
-      details: `${NUMERIC_FIELD_LABELS[req.xField]}: ${row.x_val} · ${NUMERIC_FIELD_LABELS[req.yField]}: ${row.y_val}`,
+      details: `${columnLabel(ctx, req.xField)}: ${row.x_val} · ${columnLabel(ctx, req.yField)}: ${row.y_val}`,
     };
   });
 
   return {
     granularity: "student",
-    xLabel: NUMERIC_FIELD_LABELS[req.xField],
-    yLabel: NUMERIC_FIELD_LABELS[req.yField],
+    xLabel: columnLabel(ctx, req.xField),
+    yLabel: columnLabel(ctx, req.yField),
     points,
     regression: computeRegression(points),
   };
@@ -531,19 +535,21 @@ async function queryStudentScatter(
 
 export async function getWorksheetData(
   req: WorksheetQueryRequest,
+  fields: TableFields,
 ): Promise<WorksheetQueryResponse> {
-  const where = buildDynamicWhere(req.filters, req.fieldFilters);
-  const dimCol = DIMENSION_COLUMNS[req.dimension];
+  const ctx = buildQueryContext(fields);
+  const where = buildDynamicWhere(req.filters, req.fieldFilters, ctx);
+  const dimCol = requireColumn(ctx, req.dimension).colSql;
 
   const [kpiRes, groupRes, matrixRes, histogram, boxplots, studentScatter] =
     await Promise.all([
       pool.query<AggregateDbRow>(
-        `SELECT ${AGGREGATE_SELECT_SQL} FROM maths ${where.sql}`,
+        `SELECT ${AGGREGATE_SELECT_SQL} FROM ${ctx.tableSql} ${where.sql}`,
         where.params,
       ),
       pool.query<GroupDbRow>(
         `SELECT ${dimCol} AS group_key, ${AGGREGATE_SELECT_SQL}
-         FROM maths ${where.sql}
+         FROM ${ctx.tableSql} ${where.sql}
          GROUP BY group_key
          ORDER BY group_key`,
         where.params,
@@ -552,22 +558,22 @@ export async function getWorksheetData(
         ? pool.query<MatrixDbRow>(
             `SELECT
                ${dimCol} AS row_key,
-               ${DIMENSION_COLUMNS[req.breakdown]} AS col_key,
+               ${requireColumn(ctx, req.breakdown).colSql} AS col_key,
                ${AGGREGATE_SELECT_SQL}
-             FROM maths ${where.sql}
+             FROM ${ctx.tableSql} ${where.sql}
              GROUP BY row_key, col_key
              ORDER BY row_key, col_key`,
             where.params,
           )
         : Promise.resolve(null),
       req.chartType === "histogram"
-        ? queryHistogram(req, where)
+        ? queryHistogram(req, where, ctx)
         : Promise.resolve(null),
       req.chartType === "boxplot"
-        ? queryBoxPlots(req, where)
+        ? queryBoxPlots(req, where, ctx)
         : Promise.resolve(null),
       req.chartType === "scatter" && req.granularity === "student"
-        ? queryStudentScatter(req, where)
+        ? queryStudentScatter(req, where, ctx)
         : Promise.resolve(null),
     ]);
 

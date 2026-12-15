@@ -2,12 +2,11 @@ import { z } from "zod";
 import {
   DEFAULT_FILTERS,
   type AnalysisQuery,
-  type Dimension,
   type FilterKey,
   type Filters,
   type Kpis,
-  type Measure,
 } from "./dashboard";
+import type { TableFields } from "./schema";
 
 /** Views AnalysisExplorer (home dashboard) can render. */
 export type ExplorerView = "bars" | "bubble" | "slope";
@@ -154,119 +153,6 @@ export const WORKSHEET_MEASURE_PILL_LABELS: Record<WorksheetMeasure, string> = {
   totalAbsences: "SUM(Absences)",
 };
 
-export const numericFieldSchema = z.enum([
-  "g3",
-  "g2",
-  "g1",
-  "absences",
-  "age",
-  "failures",
-  "studytime",
-  "traveltime",
-  "medu",
-  "fedu",
-  "famrel",
-  "freetime",
-  "goout",
-  "dalc",
-  "walc",
-  "health",
-]);
-
-export type NumericField = z.infer<typeof numericFieldSchema>;
-
-export const NUMERIC_FIELD_LABELS: Record<NumericField, string> = {
-  g3: "Final grade (G3)",
-  g2: "Second-period grade (G2)",
-  g1: "First-period grade (G1)",
-  absences: "Absences",
-  age: "Age",
-  failures: "Past failures",
-  studytime: "Weekly study time",
-  traveltime: "Travel time",
-  medu: "Mother's education",
-  fedu: "Father's education",
-  famrel: "Family relationship",
-  freetime: "Free time",
-  goout: "Going out",
-  dalc: "Workday alcohol",
-  walc: "Weekend alcohol",
-  health: "Health",
-};
-
-export const filterFieldSchema = z.enum([
-  "school",
-  "sex",
-  "age",
-  "address",
-  "famsize",
-  "pstatus",
-  "medu",
-  "fedu",
-  "mjob",
-  "fjob",
-  "reason",
-  "guardian",
-  "traveltime",
-  "studytime",
-  "failures",
-  "schoolsup",
-  "famsup",
-  "paid",
-  "activities",
-  "nursery",
-  "higher",
-  "internet",
-  "romantic",
-  "famrel",
-  "freetime",
-  "goout",
-  "dalc",
-  "walc",
-  "health",
-  "absences",
-  "g1",
-  "g2",
-  "g3",
-]);
-
-export type FilterField = z.infer<typeof filterFieldSchema>;
-
-export const FILTER_FIELD_LABELS: Record<FilterField, string> = {
-  school: "School",
-  sex: "Sex",
-  age: "Age",
-  address: "Address",
-  famsize: "Family size",
-  pstatus: "Parents together",
-  medu: "Mother's education",
-  fedu: "Father's education",
-  mjob: "Mother's job",
-  fjob: "Father's job",
-  reason: "Reason",
-  guardian: "Guardian",
-  traveltime: "Travel time",
-  studytime: "Study time",
-  failures: "Past failures",
-  schoolsup: "School support",
-  famsup: "Family support",
-  paid: "Paid classes",
-  activities: "Activities",
-  nursery: "Nursery",
-  higher: "Higher education",
-  internet: "Internet",
-  romantic: "Romantic",
-  famrel: "Family relationship",
-  freetime: "Free time",
-  goout: "Going out",
-  dalc: "Workday alcohol",
-  walc: "Weekend alcohol",
-  health: "Health",
-  absences: "Absences",
-  g1: "G1 grade",
-  g2: "G2 grade",
-  g3: "G3 grade",
-};
 
 export const fieldFilterOpSchema = z.enum([
   "eq",
@@ -288,7 +174,7 @@ export const fieldFilterValueSchema = z.union([
 ]);
 
 export const fieldFilterSchema = z.object({
-  field: filterFieldSchema,
+  field: z.string().min(1),
   op: fieldFilterOpSchema,
   value: fieldFilterValueSchema,
 });
@@ -330,38 +216,6 @@ export type RightPanelTab = "conversation" | "cards";
 export type SidebarTab = "data" | "analytics";
 export type SheetKind = "datasource" | "worksheet" | "dashboard";
 
-export const DIMENSION_DATA_TYPES: Record<Dimension, "abc" | "num" | "bool"> = {
-  school: "abc",
-  sex: "abc",
-  age: "num",
-  address: "abc",
-  famsize: "abc",
-  pstatus: "abc",
-  medu: "num",
-  fedu: "num",
-  mjob: "abc",
-  fjob: "abc",
-  reason: "abc",
-  guardian: "abc",
-  traveltime: "num",
-  studytime: "num",
-  failures: "num",
-  schoolsup: "bool",
-  famsup: "bool",
-  paid: "bool",
-  activities: "bool",
-  nursery: "bool",
-  higher: "bool",
-  internet: "bool",
-  romantic: "bool",
-  famrel: "num",
-  freetime: "num",
-  goout: "num",
-  dalc: "num",
-  walc: "num",
-  health: "num",
-};
-
 export const DEFAULT_ANALYSIS: AnalysisQuery = {
   dimension: "studytime",
   measure: "avgG3",
@@ -371,13 +225,13 @@ export type WorksheetConfig = {
   id: string;
   name: string;
   populated: boolean;
-  dimension: Dimension;
-  breakdown: Dimension | null;
+  dimension: string;
+  breakdown: string | null;
   measure: WorksheetMeasure;
   xMeasure: WorksheetMeasure;
-  xField: NumericField;
-  yField: NumericField;
-  metricField: NumericField;
+  xField: string;
+  yField: string;
+  metricField: string;
   granularity: Granularity;
   bins: number;
   filters: Filters;
@@ -404,21 +258,30 @@ export type WorksheetConfig = {
   customTitle: string | null;
 };
 
+function defaultField(
+  fields: TableFields,
+  preferred: string,
+  available: readonly string[],
+): string {
+  return available.includes(preferred) ? preferred : (available[0] ?? "");
+}
+
 export function createDefaultWorksheet(
   id: string,
   name: string,
+  fields: TableFields,
 ): WorksheetConfig {
   return {
     id,
     name,
     populated: false,
-    dimension: "studytime",
+    dimension: defaultField(fields, "studytime", fields.dimensions),
     breakdown: null,
     measure: "avgG3",
     xMeasure: "passRate",
-    xField: "g1",
-    yField: "g3",
-    metricField: "g3",
+    xField: defaultField(fields, "g1", fields.numericFields),
+    yField: defaultField(fields, "g3", fields.numericFields),
+    metricField: defaultField(fields, "g3", fields.numericFields),
     granularity: "student",
     bins: 10,
     filters: { ...DEFAULT_FILTERS },
@@ -473,13 +336,13 @@ export function resolveAutoChartType(
 /* ── Dynamic Worksheet API types ─────────────────────────────────────── */
 
 export type WorksheetQueryRequest = {
-  dimension: Dimension;
-  breakdown: Dimension | null;
+  dimension: string;
+  breakdown: string | null;
   measure: WorksheetMeasure;
   xMeasure: WorksheetMeasure;
-  xField: NumericField;
-  yField: NumericField;
-  metricField: NumericField;
+  xField: string;
+  yField: string;
+  metricField: string;
   chartType: MarkType;
   granularity: Granularity;
   bins: number;
@@ -568,12 +431,12 @@ export type WorksheetQueryResponse = {
   matrix: WorksheetMatrixCell[];
   breakdownSeries: { key: string; label: string }[];
   histogram: {
-    field: NumericField;
+    field: string;
     mean: number | null;
     bins: HistogramBin[];
   } | null;
   boxplots: {
-    field: NumericField;
+    field: string;
     groups: BoxPlotGroup[];
   } | null;
   scatter: {
@@ -649,11 +512,11 @@ export interface ToolbarEmits {
 
 export interface DataPaneProps {
   activeTab: SidebarTab;
-  dimensions: readonly Dimension[];
+  dimensions: readonly string[];
   measures: readonly WorksheetMeasure[];
-  activeDimension: Dimension;
+  activeDimension: string;
   activeMeasure: WorksheetMeasure;
-  activeBreakdown: Dimension | null;
+  activeBreakdown: string | null;
   dataSource: string;
   showAverageLine: boolean;
   showPassLine: boolean;
@@ -666,7 +529,7 @@ export interface DataPaneProps {
 
 export interface DataPaneEmits {
   "update:activeTab": [tab: SidebarTab];
-  "pick-dimension": [dimension: Dimension];
+  "pick-dimension": [dimension: string];
   "pick-measure": [measure: WorksheetMeasure];
   "toggle-average-line": [];
   "toggle-pass-line": [];
@@ -696,7 +559,7 @@ export interface ShelvesBarProps {
 }
 
 export interface ShelvesBarEmits {
-  "pick-dimension": [dimension: Dimension];
+  "pick-dimension": [dimension: string];
   "pick-measure": [measure: WorksheetMeasure];
   "update-worksheet": [patch: Partial<WorksheetConfig>];
   swap: [];
